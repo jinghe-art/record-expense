@@ -1,0 +1,148 @@
+import os,json
+from fastapi import FastAPI 
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import StreamingResponse,FileResponse
+from pydantic import BaseModel
+# from openai import OpenAI
+# from dotenv import load_dotenv
+# from typing import Any
+
+from agent.schemas import tools_schema
+from agent.prompts import get_system_prompt
+from agent.core import client,available_functions
+
+
+# load_dotenv()
+# client=OpenAI(
+#     api_key=os.getenv('OPENAI_API_KEY'),
+#     base_url=os.getenv('OPENAI_BASE_UR')
+# )
+MODEL_NAME=os.getenv('OPENAI_MODEL','glm-4.5')
+
+#创建App实例
+app=FastAPI(title='记账 Agent API')   #app 这个变量名是约定俗成的，后面装饰器要用它
+
+#跨域中间件（CORS）
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=['*'],
+    allow_methods=['*'],
+    allow_headers=['*'],
+)
+
+#定义请求体（Pydantic模型）
+class ChatRequest(BaseModel):
+    message:str
+
+    #全局对话历史
+history=[{'role':'system','content':get_system_prompt()}]
+
+#POST接口
+@app.post('/chat_stream')
+async def chat(request:ChatRequest):
+    history.append({'role':'user','content':request.message})
+
+    def generate():
+        try:
+            #1、第一次请求大模型（开启流式）
+            response=client.chat.completions.create(
+                model=MODEL_NAME,
+                messages=history, # type: ignore
+                tools=tools_schema, # type: ignore
+                stream=True
+            ) # type: ignore
+
+            full_reply=''
+            tool_calls_data=[] #收集大模型吐出来的JSON碎片
+
+            #2、接收第一轮流
+            for chunk in response:
+                delta=chunk.choices[0].delta
+
+                print("大模型发来的原始数据：", delta)
+
+                #情况A：大模型决定输出普通文字（流式输出）
+                if delta.content:
+                    text=delta.content
+                    print("后端正在吐出:", text) 
+                    full_reply += text
+                    yield f'data:{json.dumps({"text":text},ensure_ascii=False)}\n\n'
+
+                # 情况B：大模型决定调用工具（把东西存起来，不发给前端）
+                if delta.tool_calls:
+                    for tc in delta.tool_calls:
+                        if tc.index is not None:
+                            while len(tool_calls_data) <=tc.index:
+                                tool_calls_data.append({'id':'','name':'','arguments':''})
+                            if tc.id: tool_calls_data[tc.index]['id']=tc.id
+                            if tc.function and tc.function.name:tool_calls_data[tc.index]['name']=tc.function.name
+                            if tc.function and tc.function.arguments:
+                                    tool_calls_data[tc.index]['arguments']+= tc.function.arguments
+                            
+                #3、如果刚才收集到了工具调用参数，执行工具
+            if tool_calls_data:
+                yield f'data:{json.dumps({"text":"[正在处理...]"},ensure_ascii=False)}\n\n'
+
+                    #将大模型工具调用记录加入history
+                history.append({
+                        'role':'assistant',
+                        'content':None,
+                        'tool_calls':[
+                            {
+                                'id':tc['id'],
+                                'type':'function',
+                                'function':{'name':tc['name'],'arguments':tc['arguments']}
+                            } for tc in tool_calls_data
+                        ]
+                    }) # type: ignore
+
+                for tc in tool_calls_data:
+                        fn_name=tc['name']
+                        fn_args=json.loads(tc['arguments'])
+
+                        #执行工具
+                        result=available_functions[fn_name](**fn_args)
+
+                        #把执行结果加入history
+                        history.append({
+                            'role':'tool',
+                            'tool_call_id':tc['id'],
+                            'content':str(result)
+                        })
+
+                    #4、第二次请求（获取最终回复，流式）
+                second_response=client.chat.completions.create(
+                        model=MODEL_NAME,
+                        messages=history, # type: ignore
+                        stream=True
+                    ) # type: ignore
+
+                for chunk in second_response:
+                    if chunk.choices[0].delta.content:
+                            text=chunk.choices[0].delta.content
+                            full_reply+=text
+                            yield f'data:{json.dumps({'text':text},ensure_ascii=False)}\n\n'
+
+                #流结束
+            history.append({'role':'assitant','content':full_reply})
+            yield 'data:[DONE]\n\n'
+
+        except Exception as e:
+            yield f'data:{json.dumps({'error':str(e)},ensure_ascii=False)}\n\n'
+
+    return StreamingResponse(generate(),media_type='text/enent-stream')
+
+#挂载静态文件目录
+app.mount('/static',StaticFiles(directory='static'),name='static')
+
+#访问跟路径时，返回index.heml
+@app.get('/')
+async def read_index():
+    return FileResponse('static/index.html')  
+
+#获取图表路径（绝对路径）
+chart_dir=os.path.join(os.path.dirname(__file__),'data','charts')
+
+#挂载图片，让浏览器可以访问
+app.mount('/charts',StaticFiles(directory=chart_dir),name='charts')
