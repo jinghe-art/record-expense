@@ -4,10 +4,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse,FileResponse
 from pydantic import BaseModel
+from datetime import datetime
 
 from agent.schemas import tools_schema
 from agent.prompts import get_system_prompt
 from agent.core import client,available_functions
+from storage.json_store import e_load
 
 MODEL_NAME=os.getenv('OPENAI_MODEL','glm-4.5')
 
@@ -143,6 +145,24 @@ async def chat(request:ChatRequest):
 #挂载静态文件目录
 app.mount('/static',StaticFiles(directory='static'),name='static')
 
+@app.get('/api/stats')
+async def get_stats():
+    records=e_load()
+    if not records:
+        return {'recent':[],'total_this_month':0}
+    
+    #1、获取最近10笔
+    recent_10=sorted(records,key=lambda x: x['date'],reverse=True)[:10]
+
+    #2、计算本月总消费
+    current_month=datetime.now().strftime('%Y-%m')
+    total_month=sum(r['amount'] for r in records if r['date'].startswith(current_month))
+
+    return {
+        'recent':recent_10,
+        'total_this_month':total_month
+    }
+
 #访问跟路径时，返回index.html
 @app.get('/')
 async def read_index():
@@ -153,3 +173,5 @@ chart_dir=os.path.join(os.path.dirname(__file__),'data','charts')
 
 #挂载图片，让浏览器可以访问
 app.mount('/charts',StaticFiles(directory=chart_dir),name='charts')
+
+

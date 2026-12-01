@@ -5,29 +5,58 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>智能记账助手</title>
     <style>
-        body { font-family: -apple-system, sans-serif; background-color: #f0f2f5; margin: 0; padding: 20px; display: flex; justify-content: center; }
-        .chat-container { width: 100%; max-width: 600px; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); display: flex; flex-direction: column; height: 80vh; }
-        .chat-header { padding: 15px; background: #007aff; color: white; border-radius: 12px 12px 0 0; text-align: center; font-weight: bold; }
+        body { font-family: -apple-system, sans-serif; background-color: #f0f2f5; margin: 0; padding: 20px; display: flex; justify-content: center; height: 100vh; box-sizing: border-box; }
+        
+        /* 整体大容器：左右分栏 */
+        .app-layout { display: flex; width: 100%; max-width: 1000px; gap: 15px; height: 100%; }
+
+        /* 左侧边栏样式 */
+        .sidebar { width: 240px;flex-shrink: 0; background: white; border-radius: 12px; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; flex-direction: column; }
+        .total-card { background: #e3f2fd; padding: 20px; border-radius: 10px; color: #75abe1; margin-bottom: 20px; }
+        .total-amount { font-size: 32px; font-weight: bold; margin-top: 5px; }
+        .sidebar-title { font-size: 16px; font-weight: bold; border-bottom: 1px solid #eee; padding-bottom: 10px; margin-bottom: 10px; }
+        .recent-list { list-style: none; padding: 0; margin: 0; overflow-y: auto; flex: 1; }
+        .recent-list li { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px dashed #eee; font-size: 14px; }
+        .recent-list li span:last-child { color: #d32f2f; font-weight: bold; }
+
+        /* 右侧聊天区样式 */
+        .chat-container { flex: 1; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; flex-direction: column; overflow: hidden; }
+        .chat-header { padding: 15px; background: #007aff; color: white; text-align: center; font-weight: bold; }
         .chat-box { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; }
         .message { max-width: 80%; padding: 10px 15px; border-radius: 18px; line-height: 1.5; font-size: 15px; word-wrap: break-word; }
         .user { align-self: flex-end; background: #007aff; color: white; border-bottom-right-radius: 4px; }
         .bot { align-self: flex-start; background: #e4e6eb; color: black; border-bottom-left-radius: 4px; }
-        .input-area { display: flex; padding: 15px; border-top: 1px solid #ddd; background: #fafafa; border-radius: 0 0 12px 12px; }
-        input { flex: 1; padding: 10px 15px; border: 1px solid #ccc; border-radius: 20px; outline: none; font-size: 15px; }
-        button { background: #007aff; color: white; border: none; padding: 10px 20px; margin-left: 10px; border-radius: 20px; cursor: pointer; font-size: 15px; }
+        .input-area { display: flex; padding: 15px; border-top: 1px solid #ddd; background: #fafafa; }
+        input { flex: 1; padding: 12px 15px; border: 1px solid #ccc; border-radius: 20px; outline: none; font-size: 15px; }
+        button { background: #007aff; color: white; border: none; padding: 12px 24px; margin-left: 10px; border-radius: 20px; cursor: pointer; font-size: 15px; }
         button:hover { background: #005bb5; }
     </style>
 </head>
 <body>
 
-<div class="chat-container">
-    <div class="chat-header">💰 智能记账助手</div>
-    <div class="chat-box" id="chatBox">
-        <div class="message bot">你好！我是你的记账小助手。你可以对我说“中午吃面花了20”或者“帮我画个这个月的饼图”。</div>
+<div class="app-layout">
+    <!-- 左侧边栏 -->
+    <div class="sidebar">
+        <div class="total-card">
+            <div>总消费</div>
+            <div class="total-amount" id="totalMonth">¥ 0.00</div>
+        </div>
+        <div class="sidebar-title">最近账单</div>
+        <ul class="recent-list" id="recentList">
+            <!-- 动态加载账单 -->
+        </ul>
     </div>
-    <div class="input-area">
-        <input type="text" id="userInput" placeholder="输入你的花销..." onkeypress="handleKeyPress(event)">
-        <button onclick="sendMessage()">发送</button>
+
+    <!-- 右侧聊天区 -->
+    <div class="chat-container">
+        <div class="chat-header">💰 智能记账助手</div>
+        <div class="chat-box" id="chatBox">
+            <div class="message bot">你好！我是你的记账小助手。你可以对我说“中午吃面花了20”或者“帮我画个这个月的饼图”。</div>
+        </div>
+        <div class="input-area">
+            <input type="text" id="userInput" placeholder="输入你的花销..." onkeypress="handleKeyPress(event)">
+            <button onclick="sendMessage()">发送</button>
+        </div>
     </div>
 </div>
 
@@ -39,11 +68,9 @@
         const text = input.value.trim();
         if (!text) return;
 
-        // 1. 添加用户消息
         appendMessage(text, 'user');
         input.value = '';
 
-        // 2. 创建一个空的机器人气泡，准备接收流式文本
         const botMsgId = 'msg-' + Date.now();
         const botDiv = document.createElement('div');
         botDiv.className = 'message bot';
@@ -53,67 +80,51 @@
         chatBox.scrollTop = chatBox.scrollHeight;
 
         try {
-            // 3. 发送请求给流式接口
             const response = await fetch('/chat_stream', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ message: text })
             });
 
-            if (!response.ok) {
-                throw new Error("HTTP 请求失败，状态码：" + response.status);
-            }
+            if (!response.ok) throw new Error("HTTP 请求失败");
 
-            // 4. 处理流式响应
             const reader = response.body.getReader();
             const decoder = new TextDecoder('utf-8');
             const botElement = document.getElementById(botMsgId);
-            
-            // 先保留“思考中”，等第一段真实文字到了再清空
-            let gotFirstText = false;
-            let buffer = ""; // 核心：缓冲区，用来存不完整的行
+            botElement.innerText = ''; 
+            let buffer = ""; 
 
             while (true) {
                 const { done, value } = await reader.read();
                 if (done) break;
 
-                // 解码并追加到缓冲区
                 buffer += decoder.decode(value, { stream: true });
-                
-                // 按 \n 分割
                 const lines = buffer.split('\n');
-                // 最后一段可能不完整，留在缓冲区里，其余的都是完整的行
                 buffer = lines.pop(); 
 
                 for (const line of lines) {
                     const trimmedLine = line.trim();
-                    if (trimmedLine.startsWith('data:')) {
-                        const dataStr = trimmedLine.substring(5).trim(); // 去掉 'data:'
+                    if (trimmedLine.startsWith('data: ')) {
+                        const dataStr = trimmedLine.substring(6).trim(); 
                         if (dataStr === '[DONE]') continue;
                         
                         try {
                             const data = JSON.parse(dataStr);
                             if (data.text) {
-                                if (!gotFirstText) { botElement.innerText = ''; gotFirstText = true; }
                                 botElement.innerText += data.text;
                                 chatBox.scrollTop = chatBox.scrollHeight;
-                            } else if (data.error) {
-                                botElement.innerText = "错误：" + data.error;
                             }
-                        } catch (e) {
-                            // 忽略解析错误，等待下一个完整 chunk
-                        }
+                        } catch (e) { }
                     }
                 }
             }
 
-            // 5. 流式输出结束后，检查是否包含了图表（检测文字里有没有 .png）
+            // 检查并渲染图表
             const finalText = botElement.innerText;
             const chartRegex = /(chart_[^\/\\]+\.png)/;
             const match = finalText.match(chartRegex);
 
             if (match) {
-                // 如果有图片，把文字气泡变成提示，并新建一个图片气泡
                 botElement.innerText = "图表已生成：";
                 botElement.className = "message bot";
 
@@ -134,6 +145,9 @@
                 chatBox.scrollTop = chatBox.scrollHeight;
             }
 
+            // 【核心新增】：流结束后，自动刷新左侧边栏数据！
+            loadStats();
+
         } catch (error) {
             console.error("详细错误:", error);
             document.getElementById(botMsgId).innerText = "网络错误：" + error.message;
@@ -151,6 +165,31 @@
     function handleKeyPress(e) {
         if (e.key === 'Enter') sendMessage();
     }
+
+    // 核心：获取并渲染统计数据
+    async function loadStats() {
+        try {
+            const res = await fetch('/api/stats');
+            const data = await res.json();
+            
+            // 渲染总金额
+            document.getElementById('totalMonth').innerText = '¥ ' + data.total_this_month.toFixed(2);
+            
+            // 渲染最近账单
+            const list = document.getElementById('recentList');
+            list.innerHTML = '';
+            data.recent.forEach(r => {
+                const li = document.createElement('li');
+                li.innerHTML = `<span>${r.date} - ${r.category}</span><span>¥${r.amount}</span>`;
+                list.appendChild(li);
+            });
+        } catch (e) {
+            console.error("获取统计数据失败", e);
+        }
+    }
+
+    // 页面加载时自动获取一次
+    loadStats();
 </script>
 
 </body>
