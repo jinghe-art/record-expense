@@ -167,10 +167,14 @@
     }
 
     // 核心：获取并渲染统计数据
-    async function loadStats() {
+        async function loadStats() {
+        console.log("=== 开始请求 /api/stats ===");
         try {
             const res = await fetch('/api/stats');
             const data = await res.json();
+            
+            // 【最关键的一步】：看看后端到底返回了什么
+            console.log("后端返回的数据是：", data);
             
             // 渲染总金额
             document.getElementById('totalMonth').innerText = '¥ ' + data.total_this_month.toFixed(2);
@@ -183,8 +187,9 @@
                 li.innerHTML = `<span>${r.date} - ${r.category}</span><span>¥${r.amount}</span>`;
                 list.appendChild(li);
             });
+            console.log("=== 渲染完成 ===");
         } catch (e) {
-            console.error("获取统计数据失败", e);
+            console.error("❌ 报错了：", e);
         }
     }
 

@@ -9,7 +9,7 @@ from datetime import datetime
 from agent.schemas import tools_schema
 from agent.prompts import get_system_prompt
 from agent.core import client,available_functions
-from storage.json_store import e_load
+from storage.sqlite_store import e_load
 
 MODEL_NAME=os.getenv('OPENAI_MODEL','glm-4.5')
 

@@ -4,7 +4,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import pandas as pd
 import os
-from storage.json_store import e_save, e_load
+from storage.sqlite_store import e_save, e_load
 
 plt.rcParams['font.sans-serif']=['Arial Unicode MS']  #macOS  
 plt.rcParams['axes.unicode_minus']=False
@@ -38,7 +38,7 @@ def gen_chart(start_date:str,end_date:str,chart_type:str='pie'):
     #饼图or柱状图
     if chart_type=='pie':
         fig,ax=plt.subplots(figsize=(8,6))
-        wedges,texts,autotexts=ax.pie(
+        wedges,texts,autotexts=ax.pie( # type: ignore
             summary.values, # type: ignore
             labels=summary.index, # type: ignore
             autopct=lambda pct :f'{pct:.1f}%\n({pct/100*sum(summary.values):.0f}元)',
